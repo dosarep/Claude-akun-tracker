@@ -293,6 +293,26 @@ button, input, select { font: inherit; color: inherit; }
 .pill.fresh { color: #fff; background: var(--ready); }
 .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: block; }
 
+/* ---------- pin ---------- */
+.pin-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #9aa6b8;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+.pin-btn svg { transform: rotate(45deg); transition: transform 0.15s; }
+.pin-btn:hover { background: var(--band); color: var(--ink); }
+.pin-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); border-color: #cbdaf6; }
+.pin-btn[aria-pressed="true"] svg { transform: rotate(0deg); }
+.card.pinned .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #cbdaf6; }
+
 /* ---------- ring + meta ---------- */
 .card-mid { display: flex; align-items: center; gap: 18px; height: 152px; }
 
