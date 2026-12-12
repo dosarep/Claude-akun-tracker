@@ -1,452 +1,657 @@
-:root {
-  /* netral dingin yang lembut */
-  --ground: #f1f4f8;
-  --surface: #ffffff;
-  --band: #f6f8fb;
-  --line: #e1e7ef;
-  --ink: #1f2a3d;
-  --dim: #64718a;
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
+import {
+  Zap,
+  RotateCcw,
+  RefreshCw,
+  WifiOff,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  Check,
+  Clock,
+  History,
+  Activity,
+  Pin,
+} from "lucide-react";
 
-  /* aksen utama: biru senada logo EZ, dilembutkan */
-  --primary: #3b6fd4;
-  --primary-hover: #315fb8;
-  --primary-soft: #e8eefb;
+const API_URL = import.meta.env.VITE_API_URL; // URL Web App Apps Script, di-set lewat env var
+const POLL_MS = 15000; // ambil data terbaru dari server tiap 15 detik
+const LOG_PREVIEW = 50;
+// Akun yang sudah reset dalam rentang ini ditandai "Baru reset" (border hijau tebal).
+// Ubah angkanya kalau ingin jendela penandaan lebih pendek/panjang.
+const FRESH_HOURS = 5;
+const FRESH_MS = FRESH_HOURS * 60 * 60 * 1000;
+const PIN_KEY = "claude-tracker-pinned"; // daftar akun yang di-pin, disimpan di browser ini
 
-  /* status */
-  --ready: #2a9577;
-  --ready-strong: #1d8266;
-  --ready-soft: #e2f4ee;
-  --ready-line: #bfe5d8;
-  --cool: #c27a1f;
-  --cool-soft: #fcf1de;
-  --cool-line: #f1d9ae;
-
-  --danger: #bd4a42;
-  --focus: #3b6fd4;
-  --shadow: 0 1px 2px rgba(31, 42, 61, 0.05), 0 4px 14px rgba(31, 42, 61, 0.05);
+function loadPinned() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PIN_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
 }
 
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-
-body {
-  background: var(--ground);
-  color: var(--ink);
-  font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
+function formatDuration(ms) {
+  if (ms <= 0) return "00:00:00";
+  const totalSec = Math.floor(ms / 1000);
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
 }
 
-button, input, select { font: inherit; color: inherit; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-.page {
-  width: 100%;
-  max-width: 1560px;
-  margin: 0 auto;
-  padding: 32px 32px 56px;
+function formatClock(ts) {
+  if (!ts) return "-";
+  const d = new Date(ts);
+  return (
+    d.toLocaleString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }) + " WIB"
+  );
 }
 
-/* ---------- header ---------- */
-.head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-}
-.head h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
-.head p { margin: 4px 0 0; color: var(--dim); }
-.sync { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12.5px; }
-.sync.bad { color: var(--danger); }
-.spin { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ---------- next up ---------- */
-.next {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--ready-soft);
-  border: 1px solid var(--ready-line);
-  color: var(--ink);
-  border-radius: 12px;
-  padding: 12px 16px;
-  margin-bottom: 18px;
-}
-.next.wait { background: var(--cool-soft); border-color: var(--cool-line); }
-.next-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--ready);
-  color: #fff;
-}
-.next.wait .next-icon { background: var(--cool); }
-.next b { font-weight: 600; }
-.next .grow { flex: 1; min-width: 0; }
-.next .count { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; white-space: nowrap; }
-.next .time { font-variant-numeric: tabular-nums; font-weight: 600; }
-
-/* ---------- toolbar ---------- */
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-.tools-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-
-.seg {
-  display: inline-flex;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 3px;
-  gap: 2px;
-}
-.seg button {
-  border: 0;
-  background: transparent;
-  padding: 6px 14px;
-  border-radius: 7px;
-  cursor: pointer;
-  color: var(--dim);
-  font-weight: 500;
-}
-.seg button .n { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.75; }
-.seg button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-hover); font-weight: 600; }
-.seg button:not([aria-pressed="true"]):hover { background: var(--band); color: var(--ink); }
-
-.sortbox { display: inline-flex; align-items: stretch; }
-.sortbox select {
-  appearance: none;
-  padding: 8px 30px 8px 12px;
-  border: 1px solid var(--line);
-  border-right: 0;
-  border-radius: 10px 0 0 10px;
-  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364718a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
-  cursor: pointer;
-}
-.sortbox .dir {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  border: 1px solid var(--line);
-  border-radius: 0 10px 10px 0;
-  background: var(--surface);
-  color: var(--dim);
-  cursor: pointer;
-}
-.sortbox .dir:hover { background: var(--band); color: var(--ink); }
-
-.search { position: relative; width: 250px; max-width: 100%; }
-.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--dim); pointer-events: none; }
-.search input {
-  width: 100%;
-  padding: 8px 10px 8px 33px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
+function formatAgo(ts, now) {
+  if (!ts) return "belum pernah dipakai";
+  const min = Math.max(0, Math.floor((now - ts) / 60000));
+  if (min < 1) return "baru saja";
+  if (min < 60) return `${min} menit lalu`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} jam lalu`;
+  return `${Math.floor(h / 24)} hari lalu`;
 }
 
-/* ---------- card grid ---------- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+const SORT_OPTIONS = [
+  ["order", "Urutan sheet"],
+  ["remaining", "Sisa cooldown"],
+  ["lastUsedAt", "Terakhir dipakai"],
+  ["usedToday", "Pemakaian hari ini"],
+  ["name", "Nama akun"],
+];
+
+const RING_R = 46;
+const RING_C = 2 * Math.PI * RING_R;
+
+function Ring({ tone, progress, isReady, remaining }) {
+  return (
+    <div className={`ring ${tone}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Progres cooldown">
+      <svg viewBox="0 0 108 108" width="108" height="108" aria-hidden="true">
+        <circle className="ring-track" cx="54" cy="54" r={RING_R} />
+        <circle
+          className="ring-fill"
+          cx="54"
+          cy="54"
+          r={RING_R}
+          strokeDasharray={RING_C}
+          strokeDashoffset={RING_C * (1 - progress)}
+          transform="rotate(-90 54 54)"
+        />
+      </svg>
+      <div className="ring-center">
+        {isReady ? (
+          <>
+            <Check size={22} strokeWidth={2.5} />
+            <span className="ring-sub">Siap</span>
+          </>
+        ) : (
+          <>
+            <span className="ring-time">{formatDuration(remaining)}</span>
+            <span className="ring-sub">tersisa</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
-.card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  background: var(--surface);
-  border: 1px solid transparent;
-  border-radius: 14px;
-  padding: 20px;
-  box-shadow: var(--shadow);
+// ---------- Border kartu animasi (SVG) ----------
+// Cooldown: busur oranye terisi searah jarum jam dari tengah sisi atas, sinkron dengan ring, ada "kepala" bercahaya.
+// Siap: border hijau penuh. Berikutnya: border biru penuh. Baru reset: ada kilau yang berkeliling.
+const FRAME_W = 4; // tebal border (px), samakan dengan stroke-width di .frame path (styles.css)
+const CARD_R = 14; // radius kartu (px), samakan dengan .card di styles.css
+
+function buildFramePath(w, h) {
+  const half = FRAME_W / 2;
+  const r = CARD_R - half;
+  const x0 = half;
+  const y0 = half;
+  const x1 = w - half;
+  const y1 = h - half;
+  const cx = w / 2;
+  return `M ${cx} ${y0} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x0 + r} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} V ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} H ${cx} Z`;
 }
 
-/* ---------- border animasi (SVG, digambar oleh CardFrame di App.jsx) ---------- */
-.frame {
-  position: absolute;
-  top: -1px;
-  left: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  overflow: visible;
-  pointer-events: none;
-}
-.frame path { fill: none; stroke-width: 4; }
-.frame-track { stroke: var(--line); }
-.frame-arc { stroke: var(--line); }
+function CardFrame({ variant, progress, sheen }) {
+  const svgRef = useRef(null);
+  const pathRef = useRef(null);
+  const headRef = useRef(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [intro, setIntro] = useState(0);
 
-/* cooldown: oranye, terisi mengikuti progres */
-.frame.cool .frame-track { stroke: var(--cool-line); }
-.frame.cool .frame-arc { stroke: var(--cool); stroke-linecap: round; }
-.frame-dot { fill: #fff; stroke: var(--cool); stroke-width: 2.4; }
-.frame-halo {
-  fill: var(--cool);
-  opacity: 0.3;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: head-pulse 1.9s ease-out infinite;
-}
-@keyframes head-pulse {
-  0% { transform: scale(0.55); opacity: 0.5; }
-  100% { transform: scale(1.7); opacity: 0; }
-}
+  // ukur ukuran kartu supaya path pas mengikuti sudut membulat
+  useLayoutEffect(() => {
+    const el = svgRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setBox({ w: r.width, h: r.height });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-/* siap: hijau penuh */
-.frame.ready .frame-track { stroke: var(--ready-line); }
-.frame.ready .frame-arc { stroke: var(--ready); }
+  // animasi masuk: border tergambar dari 0 ke posisi sebenarnya saat halaman dibuka
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setIntro(1);
+      return undefined;
+    }
+    let raf;
+    let t0;
+    const step = (t) => {
+      if (!t0) t0 = t;
+      const k = Math.min(1, (t - t0) / 1000);
+      setIntro(1 - Math.pow(1 - k, 3));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
-/* berikutnya: biru penuh */
-.frame.pick .frame-track { stroke: #cbdaf6; }
-.frame.pick .frame-arc { stroke: var(--primary); }
+  const { w, h } = box;
+  const d = w > 0 && h > 0 ? buildFramePath(w, h) : "";
+  const shown = Math.min(1, Math.max(0, progress)) * intro;
+  const isCool = variant === "cool";
 
-/* baru reset: kilau yang berkeliling di sepanjang border */
-.frame-sheen {
-  stroke: rgba(255, 255, 255, 0.9);
-  stroke-linecap: round;
-  stroke-dasharray: 9 91;
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.95));
-  animation: sheen-run 3.8s linear infinite;
-}
-@keyframes sheen-run { to { stroke-dashoffset: -100; } }
+  // posisi "kepala" busur cooldown
+  useLayoutEffect(() => {
+    const g = headRef.current;
+    const p = pathRef.current;
+    if (!g || !p) return;
+    const pt = p.getPointAtLength(p.getTotalLength() * shown);
+    g.setAttribute("transform", `translate(${pt.x} ${pt.y})`);
+    g.style.visibility = shown > 0.004 && shown < 0.999 ? "visible" : "hidden";
+  }, [d, shown, variant]);
 
-/* glow kartu sesuai status */
-.card.fresh { box-shadow: 0 8px 24px rgba(42, 149, 119, 0.22), var(--shadow); }
-.card.pick.ready { animation: next-breathe 2.8s ease-in-out infinite; }
-@keyframes next-breathe {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(59, 111, 212, 0.14), var(--shadow); }
-  50% { box-shadow: 0 0 0 7px rgba(59, 111, 212, 0.07), 0 10px 28px rgba(59, 111, 212, 0.22); }
-}
-.card.pick.cool { box-shadow: 0 0 0 4px var(--cool-soft), var(--shadow); }
-
-.card-top { display: flex; align-items: center; gap: 12px; height: 44px; }
-.avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  font-weight: 700;
-  font-size: 16px;
-}
-.avatar.ready { background: var(--ready-soft); color: var(--ready); }
-.avatar.cool { background: var(--cool-soft); color: var(--cool); }
-.avatar.fresh { background: var(--ready); color: #fff; }
-
-.who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.name-btn {
-  max-width: 100%;
-  border: 0;
-  background: none;
-  padding: 0;
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--ink);
-  cursor: text;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-bottom: 1px dashed transparent;
-}
-.name-btn:hover { border-bottom-color: var(--dim); }
-.name-input {
-  width: 100%;
-  padding: 3px 8px;
-  border: 1px solid var(--focus);
-  border-radius: 6px;
-  font-weight: 600;
-  font-size: 15px;
-}
-.tag-next { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--primary); }
-.tag-next.wait { color: var(--cool); }
-
-.pill {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.pill.ready { color: var(--ready); background: var(--ready-soft); }
-.pill.cool { color: var(--cool); background: var(--cool-soft); }
-.pill.fresh { color: #fff; background: var(--ready); }
-.pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: block; }
-
-/* ---------- pin ---------- */
-.pin-btn {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: #9aa6b8;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, transform 0.15s;
-}
-.pin-btn svg { transform: rotate(45deg); transition: transform 0.15s; }
-.pin-btn:hover { background: var(--band); color: var(--ink); }
-.pin-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); border-color: #cbdaf6; }
-.pin-btn[aria-pressed="true"] svg { transform: rotate(0deg); }
-.card.pinned .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #cbdaf6; }
-
-/* ---------- ring + meta ---------- */
-.card-mid { display: flex; align-items: center; gap: 18px; height: 152px; }
-
-.ring { position: relative; flex: none; width: 108px; height: 108px; }
-.ring svg { display: block; }
-.ring-track { fill: none; stroke: #e8edf4; stroke-width: 8; }
-.ring-fill {
-  fill: none;
-  stroke-width: 8;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.9s linear;
-}
-.ring.ready .ring-fill { stroke: var(--ready-strong); stroke-width: 10; }
-.ring.ready .ring-track { stroke-width: 10; }
-.ring.cool .ring-fill { stroke: var(--cool); }
-.ring-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-}
-.ring.ready .ring-center { color: var(--ready); }
-.ring.cool .ring-center { color: var(--ink); }
-.ring-time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
-.ring-sub { font-size: 11.5px; color: var(--dim); }
-.ring.ready .ring-sub { color: var(--ready); font-weight: 600; font-size: 13px; }
-
-.meta { margin: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-/* dua baris pertama selalu menyediakan ruang untuk baris kecil, jadi posisi tiap baris sama di semua kartu */
-.meta > div:nth-child(-n + 2) { min-height: 51px; }
-.meta dt { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 12px; line-height: 1.3; }
-.meta dd { margin: 1px 0 0; font-weight: 500; font-variant-numeric: tabular-nums; font-size: 13.5px; line-height: 1.35; }
-.meta dd small { display: block; color: var(--dim); font-weight: 400; font-size: 12px; line-height: 1.3; }
-.muted { color: var(--dim); font-weight: 400; }
-
-/* ---------- topic + actions ---------- */
-.topic {
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--band);
-}
-.topic:hover { border-color: #cfd8e4; }
-.topic:focus { background: #fff; border-color: var(--focus); outline: none; }
-.topic::placeholder { color: #94a0b3; }
-
-.act { display: flex; gap: 8px; margin-top: auto; }
-.btn {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: #fff;
-  font-weight: 600;
-  font-size: 13.5px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
-.btn:active { transform: translateY(1px); }
-.btn.ghost { flex: none; background: var(--surface); color: var(--dim); border-color: var(--line); padding: 9px 12px; }
-.btn.ghost:hover:not(:disabled) { background: var(--band); color: var(--ink); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-.empty-box {
-  padding: 48px 16px;
-  text-align: center;
-  color: var(--dim);
-  background: var(--surface);
-  border: 1px dashed var(--line);
-  border-radius: 14px;
+  return (
+    <svg ref={svgRef} className={`frame ${variant}`} aria-hidden="true">
+      {d && (
+        <>
+          <path className="frame-track" d={d} />
+          <path
+            ref={pathRef}
+            className="frame-arc"
+            d={d}
+            pathLength="100"
+            strokeDasharray={shown >= 0.999 ? undefined : `${shown * 100} 100`}
+            style={{ opacity: shown > 0.002 ? 1 : 0 }}
+          />
+          {sheen && intro >= 1 && <path className="frame-sheen" d={d} pathLength="100" />}
+          {isCool && (
+            <g ref={headRef}>
+              <circle className="frame-halo" r="8" />
+              <circle className="frame-dot" r="4.4" />
+            </g>
+          )}
+        </>
+      )}
+    </svg>
+  );
 }
 
-/* ---------- log ---------- */
-.section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 32px 0 12px; }
-.section-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
-.section-head span { color: var(--dim); font-size: 12.5px; }
-.link-btn { border: 0; background: none; padding: 0; color: var(--primary); font-weight: 500; cursor: pointer; }
-.link-btn:hover { text-decoration: underline; }
+export default function App() {
+  const [accounts, setAccounts] = useState([]);
+  const [log, setLog] = useState([]);
+  const [cooldownHours, setCooldownHours] = useState(5);
+  const [now, setNow] = useState(Date.now());
+  const [loaded, setLoaded] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState(null);
+  const [lastSynced, setLastSynced] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState({ key: "order", dir: "asc" });
+  const [showAllLog, setShowAllLog] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState(loadPinned);
+  const tickRef = useRef(null);
+  const pollRef = useRef(null);
 
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
-.scroll.log { overflow: auto; max-height: 340px; }
-table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 520px; }
-thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--band);
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--dim);
-  padding: 10px 16px;
-  white-space: nowrap;
-}
-tbody td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-tbody tr:last-child td { border-bottom: 0; }
-tbody tr:hover td { background: #fafbfd; }
-.when { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.log-name { font-weight: 600; }
-.empty { padding: 36px 16px; text-align: center; color: var(--dim); }
+  const applyState = (data) => {
+    setAccounts(data.accounts || []);
+    setLog(data.log || []);
+    if (data.cooldownHours) setCooldownHours(data.cooldownHours);
+    setError(null);
+    setLastSynced(Date.now());
+  };
 
-.foot { margin-top: 16px; color: var(--dim); font-size: 12.5px; }
+  const fetchState = useCallback(async (silent) => {
+    if (!API_URL) {
+      setError("config");
+      setLoaded(true);
+      return;
+    }
+    if (!silent) setSyncing(true);
+    try {
+      const res = await fetch(`${API_URL}?action=state`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      applyState(data);
+    } catch (e) {
+      console.error("Gagal sinkron:", e);
+      setError("network");
+    } finally {
+      setSyncing(false);
+      setLoaded(true);
+    }
+  }, []);
 
-/* ---------- setup ---------- */
-.setup { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-.setup > div { max-width: 460px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
-.setup h1 { margin: 0 0 8px; font-size: 18px; color: var(--ink); }
-.setup p { margin: 0; color: var(--dim); }
-.setup code { background: var(--band); padding: 1px 6px; border-radius: 4px; color: var(--ink); }
+  const postAction = async (action, payload) => {
+    if (!API_URL) return;
+    setSyncing(true);
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" }, // hindari CORS preflight
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      applyState(data);
+    } catch (e) {
+      console.error("Gagal kirim aksi:", e);
+      setError("network");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
-@media (max-width: 720px) {
-  .page { padding: 20px 14px 40px; }
-  .head h1 { font-size: 22px; }
-  .grid { grid-template-columns: 1fr; }
-  .search, .tools-right, .sortbox { width: 100%; }
-  .sortbox select { flex: 1; }
-  .next { flex-wrap: wrap; }
-}
+  useEffect(() => {
+    fetchState(false);
+    pollRef.current = setInterval(() => fetchState(true), POLL_MS);
+    return () => clearInterval(pollRef.current);
+  }, [fetchState]);
 
-@media (prefers-reduced-motion: reduce) {
-  .spin { animation: none; }
-  .frame-sheen, .frame-halo, .card.pick.ready { animation: none; }
-  .frame-sheen { display: none; }
-  .ring-fill { transition: none; }
+  useEffect(() => {
+    tickRef.current = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tickRef.current);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PIN_KEY, JSON.stringify(pinnedIds));
+    } catch {
+      /* penyimpanan browser tidak tersedia, pin tetap jalan selama tab terbuka */
+    }
+  }, [pinnedIds]);
+
+  const togglePin = (id) =>
+    setPinnedIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+
+  const markUsed = (id) => postAction("markUsed", { name: id });
+  const resetManual = (id) => postAction("resetManual", { name: id });
+  const renameAccount = (id, name) => {
+    // pin ikut pindah ke nama baru
+    setPinnedIds((list) => (list.includes(id) ? list.map((x) => (x === id ? name : x)) : list));
+    return postAction("renameAccount", { name: id, newName: name });
+  };
+  const updateTopic = (id, topic) => postAction("updateTopic", { name: id, topic });
+
+  const cooldownMs = (cooldownHours || 5) * 60 * 60 * 1000;
+
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const usageToday = log.filter((l) => l.ts >= todayStart.getTime()).length;
+
+  const usageTodayByName = useMemo(() => {
+    const map = {};
+    const start = todayStart.getTime();
+    log.forEach((l) => {
+      if (l.ts >= start) map[l.name] = (map[l.name] || 0) + 1;
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log]);
+
+  const withStatus = accounts.map((a, i) => {
+    const resetAt = a.lastUsedAt ? a.lastUsedAt + cooldownMs : null;
+    const remaining = resetAt ? resetAt - now : 0;
+    const isReady = !resetAt || remaining <= 0;
+    const progress = resetAt ? Math.min(1, Math.max(0, (now - a.lastUsedAt) / cooldownMs)) : 1;
+    const isFresh = isReady && !!resetAt && now - resetAt <= FRESH_MS;
+    return { ...a, order: i, isPinned: pinnedIds.includes(a.id), resetAt, remaining, isReady, isFresh, progress, usedToday: usageTodayByName[a.name] || 0 };
+  });
+
+  const readyAccounts = withStatus.filter((a) => a.isReady);
+  const pinnedCount = withStatus.filter((a) => a.isPinned).length;
+  const freshCount = readyAccounts.filter((a) => a.isFresh).length;
+  const cooldownAccounts = withStatus.filter((a) => !a.isReady).sort((x, y) => x.remaining - y.remaining);
+
+  let recommendation = null;
+  if (readyAccounts.length > 0) {
+    recommendation = [...readyAccounts].sort((x, y) => (x.lastUsedAt || 0) - (y.lastUsedAt || 0))[0];
+  } else if (cooldownAccounts.length > 0) {
+    recommendation = cooldownAccounts[0];
+  }
+
+  const sortValue = (a, key) => {
+    switch (key) {
+      case "name": return a.name.toLowerCase();
+      case "remaining": return a.isReady ? -1 : a.remaining;
+      case "lastUsedAt": return a.lastUsedAt || 0;
+      case "usedToday": return a.usedToday;
+      default: return a.order;
+    }
+  };
+
+  const q = query.trim().toLowerCase();
+  let rows = withStatus.filter((a) => {
+    if (filter === "ready" && !a.isReady) return false;
+    if (filter === "cooldown" && a.isReady) return false;
+    if (filter === "pinned" && !a.isPinned) return false;
+    if (q && !`${a.name} ${a.topic || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  rows = [...rows].sort((x, y) => {
+    const vx = sortValue(x, sort.key);
+    const vy = sortValue(y, sort.key);
+    const c = vx < vy ? -1 : vx > vy ? 1 : x.order - y.order;
+    return sort.dir === "asc" ? c : -c;
+  });
+  // akun yang di-pin selalu tampil paling atas (urutan di dalam tiap kelompok tetap mengikuti sort)
+  rows = [...rows.filter((a) => a.isPinned), ...rows.filter((a) => !a.isPinned)];
+
+  // --- Layar setup kalau VITE_API_URL belum di-set ---
+  if (error === "config") {
+    return (
+      <div className="setup">
+        <div>
+          <h1>Setup belum selesai</h1>
+          <p>
+            Variabel <code>VITE_API_URL</code> belum di-set. Isi dengan URL Web App Apps Script (hasil Deploy &gt; New deployment) di
+            Environment Variables Vercel, lalu deploy ulang.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const logRows = showAllLog ? log : log.slice(0, LOG_PREVIEW);
+  const SortDirIcon = sort.dir === "asc" ? ArrowUp : ArrowDown;
+
+  return (
+    <div className="page">
+      <header className="head">
+        <div>
+          <h1>Claude Account Tracker</h1>
+          <p>
+            Reset limit tiap {cooldownHours} jam. {usageToday}x dipakai hari ini.
+          </p>
+        </div>
+        {error === "network" ? (
+          <span className="sync bad" role="status">
+            <WifiOff size={13} /> Gagal sinkron ke server, mencoba lagi
+          </span>
+        ) : (
+          <span className="sync" role="status">
+            <RefreshCw size={13} className={syncing ? "spin" : ""} />
+            {syncing ? "Menyinkronkan" : lastSynced ? `Sinkron terakhir ${formatClock(lastSynced)}` : "Memuat"}
+          </span>
+        )}
+      </header>
+
+      {recommendation && (
+        <div className={`next ${recommendation.isReady ? "" : "wait"}`}>
+          <span className="next-icon">
+            <Zap size={16} />
+          </span>
+          <div className="grow">
+            {recommendation.isReady ? (
+              <>
+                Pakai berikutnya: <b>{recommendation.name}</b>
+              </>
+            ) : (
+              <>
+                Semua akun cooldown. Paling cepat siap: <b>{recommendation.name}</b> dalam{" "}
+                <span className="time">{formatDuration(recommendation.remaining)}</span>
+              </>
+            )}
+          </div>
+          <div className="count">
+            {readyAccounts.length} dari {accounts.length} akun siap
+            {freshCount > 0 && ` · ${freshCount} baru reset`}
+          </div>
+        </div>
+      )}
+
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Filter status">
+          {[
+            ["all", "Semua", withStatus.length],
+            ["ready", "Siap", readyAccounts.length],
+            ["cooldown", "Cooldown", cooldownAccounts.length],
+            ["pinned", "Pin", pinnedCount],
+          ].map(([k, label, n]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label}
+              <span className="n">{n}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="tools-right">
+          <div className="sortbox">
+            <label>
+              <span className="sr">Urutkan</span>
+              <select value={sort.key} onChange={(e) => setSort((s) => ({ ...s, key: e.target.value }))} aria-label="Urutkan akun">
+                {SORT_OPTIONS.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    Urutkan: {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="dir"
+              onClick={() => setSort((s) => ({ ...s, dir: s.dir === "asc" ? "desc" : "asc" }))}
+              aria-label={sort.dir === "asc" ? "Urutan naik" : "Urutan turun"}
+              title={sort.dir === "asc" ? "Naik" : "Turun"}
+            >
+              <SortDirIcon size={14} />
+            </button>
+          </div>
+          <label className="search">
+            <Search size={14} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari akun atau topic"
+              aria-label="Cari akun atau topic"
+            />
+          </label>
+        </div>
+      </div>
+
+      {!loaded ? (
+        <div className="empty-box">Memuat data akun...</div>
+      ) : rows.length === 0 ? (
+        <div className="empty-box">
+          {accounts.length === 0 ? "Belum ada akun di Google Sheet." : filter === "pinned" && !q ? "Belum ada akun yang di-pin. Klik ikon pin di kartu akun." : "Tidak ada akun yang cocok dengan filter."}
+        </div>
+      ) : (
+        <div className="grid">
+          {rows.map((a) => {
+            const isPick = a.id === recommendation?.id;
+            const tone = a.isReady ? "ready" : "cool";
+            const initial = (a.name || "?").trim().charAt(0).toUpperCase();
+            const frameVariant = !a.isReady ? "cool" : isPick ? "pick" : "ready";
+            return (
+              <article
+                key={a.id}
+                className={`card ${tone} ${a.isFresh ? "fresh" : a.isReady ? "idle" : ""} ${isPick ? "pick" : ""} ${a.isPinned ? "pinned" : ""}`}
+              >
+                <CardFrame variant={frameVariant} progress={a.isReady ? 1 : a.progress} sheen={a.isFresh} />
+                <div className="card-top">
+                  <span className={`avatar ${a.isFresh ? "fresh" : tone}`} aria-hidden="true">{initial}</span>
+                  <div className="who">
+                    {editingId === a.id ? (
+                      <input
+                        autoFocus
+                        defaultValue={a.name}
+                        aria-label={`Ganti nama ${a.name}`}
+                        onBlur={(e) => {
+                          const val = e.target.value.trim();
+                          if (val && val !== a.name) renameAccount(a.id, val);
+                          setEditingId(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.target.blur();
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                        className="name-input"
+                      />
+                    ) : (
+                      <button type="button" className="name-btn" onClick={() => setEditingId(a.id)} title="Klik untuk ganti nama">
+                        {a.name}
+                      </button>
+                    )}
+                    {isPick && (
+                      <span className={`tag-next ${a.isReady ? "" : "wait"}`}>
+                        <Zap size={11} strokeWidth={2.5} /> Berikutnya
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="pin-btn"
+                    aria-pressed={a.isPinned}
+                    onClick={() => togglePin(a.id)}
+                    aria-label={a.isPinned ? `Lepas pin ${a.name}` : `Pin ${a.name}`}
+                    title={a.isPinned ? "Lepas pin" : "Pin akun penting"}
+                  >
+                    <Pin size={14} fill={a.isPinned ? "currentColor" : "none"} />
+                  </button>
+                  <span className={`pill ${a.isFresh ? "fresh" : tone}`}>
+                    <i />
+                    {a.isFresh ? "Baru reset" : a.isReady ? "Siap" : "Cooldown"}
+                  </span>
+                </div>
+
+                <div className="card-mid">
+                  <Ring tone={tone} progress={a.progress} isReady={a.isReady} remaining={a.remaining} />
+                  <dl className="meta">
+                    <div>
+                      <dt>
+                        <Clock size={13} /> Reset pada
+                      </dt>
+                      <dd>
+                        {a.isReady ? <span className="muted">Sudah reset</span> : formatClock(a.resetAt)}
+                        {a.isReady && a.resetAt && <small>{formatAgo(a.resetAt, now)}</small>}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <History size={13} /> Terakhir dipakai
+                      </dt>
+                      <dd>
+                        {formatClock(a.lastUsedAt)}
+                        <small>{formatAgo(a.lastUsedAt, now)}</small>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <Activity size={13} /> Hari ini
+                      </dt>
+                      <dd>{a.usedToday}x dipakai</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <input
+                  key={`${a.id}-${a.topic || ""}`}
+                  defaultValue={a.topic}
+                  aria-label={`Topic penggunaan ${a.name}`}
+                  onBlur={(e) => {
+                    if (e.target.value !== (a.topic || "")) updateTopic(a.id, e.target.value);
+                  }}
+                  onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
+                  placeholder="Topic, mis. Riset kompetitor"
+                  className="topic"
+                />
+
+                <div className="act">
+                  <button type="button" className="btn" onClick={() => markUsed(a.id)}>
+                    <Zap size={14} /> Pakai sekarang
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => resetManual(a.id)}
+                    disabled={a.isReady}
+                    aria-label={`Tandai ${a.name} siap manual`}
+                    title="Tandai siap manual (kalau ternyata belum limit)"
+                  >
+                    <RotateCcw size={14} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="section-head">
+        <h2>Log penggunaan</h2>
+        <span>
+          {log.length} entri
+          {log.length > LOG_PREVIEW && (
+            <>
+              {" "}
+              <button type="button" className="link-btn" onClick={() => setShowAllLog((v) => !v)}>
+                {showAllLog ? "Tampilkan 50 terbaru" : "Tampilkan semua"}
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+      <div className="panel">
+        <div className="scroll log">
+          <table>
+            <thead>
+              <tr>
+                <th>Waktu</th>
+                <th>Akun</th>
+                <th style={{ width: "50%" }}>Topic</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!loaded ? (
+                <tr><td colSpan={3} className="empty">Memuat...</td></tr>
+              ) : log.length === 0 ? (
+                <tr><td colSpan={3} className="empty">Belum ada log. Klik "Pakai sekarang" di salah satu akun.</td></tr>
+              ) : (
+                logRows.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="when">{formatClock(entry.ts)}</td>
+                    <td className="log-name">{entry.name}</td>
+                    <td>{entry.topic || <span className="muted">-</span>}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p className="foot">Data tersinkron otomatis lewat Google Sheet. Klik nama akun untuk ganti label. Pin disimpan di browser ini.</p>
+    </div>
+  );
 }
