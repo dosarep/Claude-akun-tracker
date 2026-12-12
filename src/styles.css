@@ -293,25 +293,39 @@ button, input, select { font: inherit; color: inherit; }
 .pill.fresh { color: #fff; background: var(--ready); }
 .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: block; }
 
-/* ---------- pin ---------- */
+/* ---------- pin (titik merah) ---------- */
 .pin-btn {
   flex: none;
+  appearance: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
-  color: #9aa6b8;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s, transform 0.15s;
 }
-.pin-btn svg { transform: rotate(45deg); transition: transform 0.15s; }
-.pin-btn:hover { background: var(--band); color: var(--ink); }
-.pin-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); border-color: #cbdaf6; }
-.pin-btn[aria-pressed="true"] svg { transform: rotate(0deg); }
-.card.pinned .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #cbdaf6; }
+.pin-btn i {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #d9a3a0;
+  background: transparent;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.pin-btn:hover i { border-color: var(--danger); transform: scale(1.15); }
+.pin-btn[aria-pressed="true"] i {
+  border-color: var(--danger);
+  background: var(--danger);
+  box-shadow: 0 0 0 4px rgba(189, 74, 66, 0.16);
+}
+.pin-btn:active i { transform: scale(0.9); }
+.card.pinned .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px rgba(189, 74, 66, 0.28); }
+.seg button .n { /* jumlah di tab */ }
 
 /* ---------- ring + meta ---------- */
 .card-mid { display: flex; align-items: center; gap: 18px; height: 152px; }
