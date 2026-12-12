@@ -11,7 +11,6 @@ import {
   Clock,
   History,
   Activity,
-  Pin,
 } from "lucide-react";
 
 const API_URL = import.meta.env.VITE_API_URL; // URL Web App Apps Script, di-set lewat env var
@@ -535,9 +534,9 @@ export default function App() {
                     aria-pressed={a.isPinned}
                     onClick={() => togglePin(a.id)}
                     aria-label={a.isPinned ? `Lepas pin ${a.name}` : `Pin ${a.name}`}
-                    title={a.isPinned ? "Lepas pin" : "Pin akun penting"}
+                    title={a.isPinned ? "Lepas pin" : "Tandai penting"}
                   >
-                    <Pin size={14} fill={a.isPinned ? "currentColor" : "none"} />
+                    <i aria-hidden="true" />
                   </button>
                   <span className={`pill ${a.isFresh ? "fresh" : tone}`}>
                     <i />
